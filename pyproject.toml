@@ -1,0 +1,49 @@
+[project]
+name = "rte-load-forecasting"
+version = "0.1.0"
+description = "Forecasting French grid electricity demand from RTE data"
+requires-python = ">=3.11"
+dependencies = [
+    # --- core / shared utilities ---
+    "python-dotenv",     # load .env config
+    "pandas",            # data manipulation
+    "numpy",             # numerical computing
+    "requests",          # HTTP calls (downloading the RTE CSV)
+    "matplotlib",        # plotting for EDA
+    "pyarrow",           # parquet support for pandas
+
+    # --- data versioning ---
+    "dvc[s3]",            # version datasets, push/pull to MinIO (S3-compatible) remote
+    "great-expectations", # validate data against rules (schema, ranges, nulls)
+
+    # --- experiment tracking ---
+    "mlflow==2.16.0",   # log runs, params, metrics, models; compare and promote
+    "psycopg2-binary",  # lets MLflow talk to its Postgres backend store
+    "boto3",            # lets MLflow talk to its MinIO (S3) artifact store
+
+    # --- feature store ---
+    "feast",             # define and serve features (lags, rolling stats, calendar)
+
+    # --- modeling ---
+    "scikit-learn",       # preprocessing, metrics, general ML utilities
+    "statsmodels",        # Holt-Winters exponential smoothing
+    "prophet",            # Facebook Prophet forecasting model
+    "xgboost",            # gradient-boosted trees model
+    "shap", 
+    "shap>=0.46.0",     
+    "numba>=0.59.0",    
+    "llvmlite>=0.42.0" ,
+
+    # --- orchestration, serving, monitoring ---
+    "prefect",             # schedule and orchestrate the retraining pipeline
+    "bentoml",             # package and serve the trained model as an API
+    "evidently",           # monitor for data drift and forecast accuracy degradation
+]
+
+[project.optional-dependencies]
+dev = [ 
+    "jupyter",     # notebooks for EDA
+    "ipykernel",   # jupyter kernel
+    "pytest",      # tests
+    "ruff",        # linting/formatting
+]
