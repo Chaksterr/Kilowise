@@ -94,9 +94,9 @@
 
 ### Deliverables before handoff:
 - [x] `data/processed/features.parquet` generated and tracked via DVC.
-- [ ] `train.py` successfully trains and logs to MLflow.
-- [ ] Baseline runs are visible in your local MLflow UI (`http://localhost:5000`).
-- [ ] **Push all code to `main` and hand off to Person A.**
+- [x] `train.py` successfully trains and logs to MLflow.
+- [x] Baseline runs are visible in your local MLflow UI (`http://localhost:5000`).
+- [x] **Push all code to `main` and hand off to Person A.**
 
 ---
 
