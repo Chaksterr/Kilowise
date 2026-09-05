@@ -10,7 +10,9 @@ dependencies = [
     "numpy",             # numerical computing
     "requests",          # HTTP calls (downloading the RTE CSV)
     "matplotlib",        # plotting for EDA
+    "seaborn",           # nice statistical plots on top of matplotlib
     "pyarrow",           # parquet support for pandas
+    "holidays",          # holiday calendar for feature engineering
 
     # --- data versioning ---
     "dvc[s3]",            # version datasets, push/pull to MinIO (S3-compatible) remote
@@ -46,4 +48,10 @@ dev = [
     "ipykernel",   # jupyter kernel
     "pytest",      # tests
     "ruff",        # linting/formatting
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.3.0",
+    "jupyter>=1.1.1",
 ]
