@@ -1,0 +1,15 @@
+stages:
+  prepare:
+    cmd: uv run python src/data/prepare.py
+    deps:
+    - data/raw/eco2mix-national-tr.csv
+    - src/data/prepare.py
+    outs:
+    - data/processed/load_clean.parquet
+  featurize:
+    cmd: uv run python src/features/compute_features.py
+    deps:
+    - data/processed/load_clean.parquet
+    - src/features/compute_features.py
+    outs:
+    - data/processed/features.parquet

@@ -69,10 +69,10 @@
 - **Ask AI**: "What are common data quality issues in electricity grid data?"
 
 ### Deliverables before handoff:
-- [ ] EDA notebook with key findings documented.
-- [ ] `src/validation/validate.py` script that passes.
-- [ ] `data/processed/load_clean.parquet` produced consistently by `dvc repro`.
-- [ ] **Push all code to `main` and hand off to Person B.**
+- [x] EDA notebook with key findings documented.
+- [x] `src/validation/validate.py` script that passes.
+- [x] `data/processed/load_clean.parquet` produced consistently by `dvc repro`.
+- [x] **Push all code to `main` and hand off to Person B.**
 
 ---
 
@@ -93,7 +93,7 @@
 - **Ask AI**: "How do I implement walk-forward cross-validation for time series in Python?"
 
 ### Deliverables before handoff:
-- [ ] `data/processed/features.parquet` generated and tracked via DVC.
+- [x] `data/processed/features.parquet` generated and tracked via DVC.
 - [ ] `train.py` successfully trains and logs to MLflow.
 - [ ] Baseline runs are visible in your local MLflow UI (`http://localhost:5000`).
 - [ ] **Push all code to `main` and hand off to Person A.**
@@ -271,4 +271,4 @@ Each task = one feature branch → one pull request → code review by the other
 
 ---
 
-> **Next step right now**: Start Phase 1 — open a notebook and begin the EDA. Everything else builds on understanding the data first.
+> **Next step right now**: ✅ Leg 1 complete. Leg 2 Feature Engineering done. Next: build `src/models/train.py` to train Holt-Winters and Prophet baseline models and log results to MLflow.

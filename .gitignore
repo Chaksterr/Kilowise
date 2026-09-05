@@ -1,8 +1,11 @@
 data/raw/*
 !data/raw/*.dvc
+data/processed/*
+!data/processed/.gitignore
 .env
 __pycache__/
 *.pyc
 .venv/
 mlruns/
 .ipynb_checkpoints/
+reports/figures/

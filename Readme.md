@@ -215,6 +215,62 @@ git commit -m "Project setup: DVC, MLflow, MinIO, raw RTE dataset tracked"
 git push -u origin main
 ```
 
+## 16. Data Preparation (Cleaning)
+
+The raw dataset contains missing real-time readings that must be dropped. We also need to format the timestamps and convert the CSV to an optimized Parquet file. 
+
+To clean the data, run:
+```bash
+uv run python src/data/prepare.py
+```
+
+## 17. Data Validation
+
+To validate the **cleaned** dataset against our defined Great Expectations rules (e.g., checking for nulls and realistic MW bounds), run:
+
+```bash
+uv run python src/validation/validate.py
+```
+
+## 18. DVC Tracking (Prepare)
+
+To formally add this data preparation step to your DVC pipeline, run:
+
+```bash
+uv run dvc stage add -n prepare \
+  -d data/raw/eco2mix-national-tr.csv \
+  -d src/data/prepare.py \
+  -o data/processed/load_clean.parquet \
+  uv run python src/data/prepare.py
+```
+
+## 19. DVC Tracking (Featurize)
+
+To add the feature engineering step to your DVC pipeline, run:
+
+```bash
+uv run dvc stage add -n featurize \
+  -d data/processed/load_clean.parquet \
+  -d src/features/compute_features.py \
+  -o data/processed/features.parquet \
+  uv run python src/features/compute_features.py
+```
+
+## 20. Teammate Workflow (How to collaborate)
+
+Because we are using isolated local Docker environments, DVC acts as a pipeline orchestrator. When your teammate pulls your code, they do **not** run `dvc pull` (since their local MinIO is empty). Instead, they run the pipeline locally:
+
+1. **Get the latest code and packages:**
+   ```bash
+   git pull origin main
+   uv sync
+   ```
+2. **Reproduce the pipeline using DVC:**
+   ```bash
+   uv run dvc repro
+   ```
+   *DVC will read the `dvc.yaml` file, automatically run `prepare.py` and `compute_features.py` in the correct order, and generate the exact same features on their machine!*
+
 ---
 
 ## Quick reference — daily startup (after initial setup)
