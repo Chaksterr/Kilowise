@@ -2,16 +2,25 @@ import os
 import sys
 import pathlib
 import warnings
+from dotenv import load_dotenv
+
+load_dotenv()
+
 import numpy as np
 import pandas as pd
 import mlflow
 import mlflow.sklearn
+import xgboost as xgb
 try:
     import mlflow.statsmodels
 except ImportError:
     pass
 try:
     import mlflow.prophet
+except ImportError:
+    pass
+try:
+    import mlflow.xgboost
 except ImportError:
     pass
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
@@ -201,41 +210,133 @@ def train_prophet(df_resampled, splits):
             
     return avg_mae, avg_rmse, avg_mape
 
+def train_xgboost(df_features, splits):
+    """Train XGBoost Regressor model using walk-forward cross-validation."""
+    print("\n--------------------------------------------------")
+    print("🚀 Training Model 3: XGBoost Regressor (Advanced)")
+    print("--------------------------------------------------")
+    
+    feature_cols = [
+        'hour', 'dayofweek', 'month', 'is_holiday',
+        'load_mw_lag_1h', 'load_mw_lag_24h', 'load_mw_lag_168h',
+        'load_mw_rolling_24h_mean', 'load_mw_rolling_24h_std'
+    ]
+    available_features = [c for c in feature_cols if c in df_features.columns]
+    print(f"Using Features ({len(available_features)}): {available_features}")
+    
+    n_estimators = 200
+    max_depth = 6
+    learning_rate = 0.05
+    
+    maes, rmses, mapes = [], [], []
+    last_model = None
+    
+    for fold, (train_df, val_df) in enumerate(splits, start=1):
+        print(f"  Fold {fold}/{len(splits)}: Train shape {train_df.shape}, Val shape {val_df.shape}")
+        
+        X_train, y_train = train_df[available_features], train_df['load_mw']
+        X_val, y_val = val_df[available_features], val_df['load_mw']
+        
+        model = xgb.XGBRegressor(
+            n_estimators=n_estimators,
+            max_depth=max_depth,
+            learning_rate=learning_rate,
+            random_state=42,
+            n_jobs=-1
+        )
+        model.fit(X_train, y_train)
+        preds = model.predict(X_val)
+        
+        mae, rmse, mape = calculate_metrics(y_val.values, preds)
+        maes.append(mae)
+        rmses.append(rmse)
+        mapes.append(mape)
+        print(f"    Fold {fold} Results -> MAE: {mae:.2f} MW | RMSE: {rmse:.2f} MW | MAPE: {mape:.2f}%")
+        last_model = model
+        
+    avg_mae = np.mean(maes)
+    avg_rmse = np.mean(rmses)
+    avg_mape = np.mean(mapes)
+    
+    print(f"\n📊 XGBoost Walk-Forward CV Averages:")
+    print(f"   MAE  : {avg_mae:.2f} MW")
+    print(f"   RMSE : {avg_rmse:.2f} MW")
+    print(f"   MAPE : {avg_mape:.2f} %")
+    
+    with mlflow.start_run(run_name="xgboost_advanced") as active_run:
+        mlflow.log_param("model_type", "XGBoost Regressor")
+        mlflow.log_param("n_estimators", n_estimators)
+        mlflow.log_param("max_depth", max_depth)
+        mlflow.log_param("learning_rate", learning_rate)
+        mlflow.log_param("features", available_features)
+        mlflow.log_param("n_cv_folds", len(splits))
+        
+        mlflow.log_metric("val_mae", avg_mae)
+        mlflow.log_metric("val_rmse", avg_rmse)
+        mlflow.log_metric("val_mape", avg_mape)
+        
+        for fold, (m_val, r_val, p_val_m) in enumerate(zip(maes, rmses, mapes), start=1):
+            mlflow.log_metric(f"fold_{fold}_mae", m_val)
+            mlflow.log_metric(f"fold_{fold}_rmse", r_val)
+            mlflow.log_metric(f"fold_{fold}_mape", p_val_m)
+            
+        # Log & Register XGBoost model in MLflow Model Registry
+        try:
+            if hasattr(mlflow, 'xgboost'):
+                model_info = mlflow.xgboost.log_model(
+                    last_model,
+                    artifact_path="model"
+                )
+                run_id = active_run.info.run_id
+                model_uri = f"runs:/{run_id}/model"
+                mlflow.register_model(model_uri, "rte_load_xgboost")
+                print("  Logged & Registered XGBoost model artifact in MLflow Registry ('rte_load_xgboost').")
+        except Exception as e:
+            print(f"  Note: Could not register xgboost model: {e}")
+            
+    return avg_mae, avg_rmse, avg_mape
+
 def main():
     setup_mlflow()
     
-    input_path = PROJECT_ROOT / "data" / "processed" / "load_clean.parquet"
-    if not input_path.exists():
-        input_path = PROJECT_ROOT / "data" / "processed" / "features.parquet"
-        
-    if not input_path.exists():
-        print(f"Error: Processed data not found at {input_path}")
+    clean_path = PROJECT_ROOT / "data" / "processed" / "load_clean.parquet"
+    features_path = PROJECT_ROOT / "data" / "processed" / "features.parquet"
+    
+    if not clean_path.exists() and not features_path.exists():
+        print("Error: No processed data found in data/processed/")
         sys.exit(1)
         
-    print(f"Loading data from {input_path}...")
-    df = pd.read_parquet(input_path)
-    df['datetime'] = pd.to_datetime(df['datetime'], utc=True)
-    df = df.sort_values('datetime').reset_index(drop=True)
+    print(f"Loading data...")
+    df_clean = pd.read_parquet(clean_path if clean_path.exists() else features_path)
+    df_clean['datetime'] = pd.to_datetime(df_clean['datetime'], utc=True)
+    df_clean = df_clean.sort_values('datetime').reset_index(drop=True)
     
-    # Resample to hourly data for robust Holt-Winters and Prophet training
-    print("Resampling 15-min load data to hourly frequency...")
-    df_hourly = df.set_index('datetime').resample('h')['load_mw'].mean().reset_index()
+    # Resample to hourly data for Holt-Winters and Prophet
+    df_hourly = df_clean.set_index('datetime').resample('h')['load_mw'].mean().reset_index()
     df_hourly['load_mw'] = df_hourly['load_mw'].ffill().bfill()
+    splits_hourly = get_walk_forward_splits(df_hourly, n_splits=3, test_size_ratio=0.15)
     
-    print(f"Hourly Dataset Shape: {df_hourly.shape[0]} rows (Time Range: {df_hourly['datetime'].min()} to {df_hourly['datetime'].max()})")
+    hw_mae, hw_rmse, hw_mape = train_holt_winters(df_hourly, splits_hourly)
+    p_mae, p_rmse, p_mape = train_prophet(df_hourly, splits_hourly)
     
-    splits = get_walk_forward_splits(df_hourly, n_splits=3, test_size_ratio=0.15)
-    
-    hw_mae, hw_rmse, hw_mape = train_holt_winters(df_hourly, splits)
-    p_mae, p_rmse, p_mape = train_prophet(df_hourly, splits)
-    
+    # XGBoost on engineered feature dataset
+    xgb_mae, xgb_rmse, xgb_mape = 0, 0, 0
+    if features_path.exists():
+        df_feat = pd.read_parquet(features_path)
+        df_feat['datetime'] = pd.to_datetime(df_feat['datetime'], utc=True)
+        df_feat = df_feat.sort_values('datetime').reset_index(drop=True)
+        splits_feat = get_walk_forward_splits(df_feat, n_splits=3, test_size_ratio=0.15)
+        xgb_mae, xgb_rmse, xgb_mape = train_xgboost(df_feat, splits_feat)
+        
     print("\n==================================================")
-    print("🏆 SUMMARY: Baseline Models Comparison (Walk-Forward CV)")
+    print("🏆 SUMMARY: Models Comparison (Walk-Forward CV)")
     print("==================================================")
-    print(f"{'Model':<30} | {'MAE (MW)':<10} | {'RMSE (MW)':<10} | {'MAPE (%)':<10}")
-    print("-" * 68)
-    print(f"{'Holt-Winters Exponential Smoothing':<30} | {hw_mae:<10.2f} | {hw_rmse:<10.2f} | {hw_mape:<10.2f}")
-    print(f"{'Facebook Prophet':<30} | {p_mae:<10.2f} | {p_rmse:<10.2f} | {p_mape:<10.2f}")
+    print(f"{'Model':<35} | {'MAE (MW)':<10} | {'RMSE (MW)':<10} | {'MAPE (%)':<10}")
+    print("-" * 75)
+    print(f"{'Holt-Winters Exponential Smoothing':<35} | {hw_mae:<10.2f} | {hw_rmse:<10.2f} | {hw_mape:<10.2f}")
+    print(f"{'Facebook Prophet Baseline':<35} | {p_mae:<10.2f} | {p_rmse:<10.2f} | {p_mape:<10.2f}")
+    if features_path.exists():
+        print(f"{'XGBoost Regressor (Advanced)':<35} | {xgb_mae:<10.2f} | {xgb_rmse:<10.2f} | {xgb_mape:<10.2f}")
     print("==================================================")
 
 if __name__ == "__main__":
