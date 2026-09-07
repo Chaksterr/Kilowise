@@ -117,10 +117,10 @@
 - **Ask AI**: "How do I load an MLflow model into BentoML and serve it as an API?"
 
 ### Deliverables before handoff:
-- [ ] Best XGBoost model registered in the MLflow Model Registry.
-- [ ] SHAP plots saved to `reports/figures/`.
-- [ ] BentoML service runs locally and returns predictions via HTTP requests.
-- [ ] **Push all code to `main` and hand off to Person B.**
+- [x] Best XGBoost model registered in the MLflow Model Registry.
+- [x] SHAP plots saved to `reports/figures/`.
+- [x] BentoML service runs locally and returns predictions via HTTP requests.
+- [x] **Push all code to `main` and hand off to Person B.**
 
 ---
 

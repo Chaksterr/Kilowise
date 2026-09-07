@@ -108,7 +108,7 @@ def train_holt_winters(df_resampled, splits):
     print(f"   RMSE : {avg_rmse:.2f} MW")
     print(f"   MAPE : {avg_mape:.2f} %")
     
-    with mlflow.start_run(run_name="holt_winters_baseline"):
+    with mlflow.start_run(run_name="holt_winters_baseline") as active_run:
         mlflow.log_param("model_type", "Holt-Winters Exponential Smoothing")
         mlflow.log_param("trend", trend_setting)
         mlflow.log_param("seasonal", seasonal_setting)
@@ -132,7 +132,7 @@ def train_holt_winters(df_resampled, splits):
         except Exception as e:
             print(f"  Note: Could not log statsmodels artifact: {e}")
             
-    return avg_mae, avg_rmse, avg_mape
+    return avg_mae, avg_rmse, avg_mape, active_run.info.run_id
 
 def train_prophet(df_resampled, splits):
     """Train Facebook Prophet model using walk-forward cross-validation."""
@@ -181,7 +181,7 @@ def train_prophet(df_resampled, splits):
     print(f"   RMSE : {avg_rmse:.2f} MW")
     print(f"   MAPE : {avg_mape:.2f} %")
     
-    with mlflow.start_run(run_name="prophet_baseline"):
+    with mlflow.start_run(run_name="prophet_baseline") as active_run:
         mlflow.log_param("model_type", "Facebook Prophet")
         mlflow.log_param("yearly_seasonality", False)
         mlflow.log_param("weekly_seasonality", True)
@@ -208,7 +208,7 @@ def train_prophet(df_resampled, splits):
         except Exception as e:
             print(f"  Note: Could not log prophet artifact: {e}")
             
-    return avg_mae, avg_rmse, avg_mape
+    return avg_mae, avg_rmse, avg_mape, active_run.info.run_id
 
 def train_xgboost(df_features, splits):
     """Train XGBoost Regressor model using walk-forward cross-validation."""
@@ -287,14 +287,11 @@ def train_xgboost(df_features, splits):
                     last_model,
                     artifact_path="model"
                 )
-                run_id = active_run.info.run_id
-                model_uri = f"runs:/{run_id}/model"
-                mlflow.register_model(model_uri, "rte_load_xgboost")
-                print("  Logged & Registered XGBoost model artifact in MLflow Registry ('rte_load_xgboost').")
+                print("  Logged XGBoost model artifact to MLflow.")
         except Exception as e:
-            print(f"  Note: Could not register xgboost model: {e}")
+            print(f"  Note: Could not log xgboost model artifact: {e}")
             
-    return avg_mae, avg_rmse, avg_mape
+    return avg_mae, avg_rmse, avg_mape, active_run.info.run_id
 
 def main():
     setup_mlflow()
@@ -316,17 +313,17 @@ def main():
     df_hourly['load_mw'] = df_hourly['load_mw'].ffill().bfill()
     splits_hourly = get_walk_forward_splits(df_hourly, n_splits=3, test_size_ratio=0.15)
     
-    hw_mae, hw_rmse, hw_mape = train_holt_winters(df_hourly, splits_hourly)
-    p_mae, p_rmse, p_mape = train_prophet(df_hourly, splits_hourly)
+    hw_mae, hw_rmse, hw_mape, hw_run_id = train_holt_winters(df_hourly, splits_hourly)
+    p_mae, p_rmse, p_mape, p_run_id = train_prophet(df_hourly, splits_hourly)
     
     # XGBoost on engineered feature dataset
-    xgb_mae, xgb_rmse, xgb_mape = 0, 0, 0
+    xgb_mae, xgb_rmse, xgb_mape, xgb_run_id = 0, 0, 0, None
     if features_path.exists():
         df_feat = pd.read_parquet(features_path)
         df_feat['datetime'] = pd.to_datetime(df_feat['datetime'], utc=True)
         df_feat = df_feat.sort_values('datetime').reset_index(drop=True)
         splits_feat = get_walk_forward_splits(df_feat, n_splits=3, test_size_ratio=0.15)
-        xgb_mae, xgb_rmse, xgb_mape = train_xgboost(df_feat, splits_feat)
+        xgb_mae, xgb_rmse, xgb_mape, xgb_run_id = train_xgboost(df_feat, splits_feat)
         
     print("\n==================================================")
     print("🏆 SUMMARY: Models Comparison (Walk-Forward CV)")
@@ -338,6 +335,36 @@ def main():
     if features_path.exists():
         print(f"{'XGBoost Regressor (Advanced)':<35} | {xgb_mae:<10.2f} | {xgb_rmse:<10.2f} | {xgb_mape:<10.2f}")
     print("==================================================")
+
+    # Dynamic Champion Selection (lowest MAE)
+    candidates = {}
+    if hw_run_id:
+        candidates["Holt-Winters Exponential Smoothing"] = (hw_mae, hw_run_id, "rte_load_hw")
+    if p_run_id:
+        candidates["Facebook Prophet Baseline"] = (p_mae, p_run_id, "rte_load_prophet")
+    if xgb_run_id:
+        candidates["XGBoost Regressor (Advanced)"] = (xgb_mae, xgb_run_id, "rte_load_xgboost")
+
+    if candidates:
+        champion_name, (champion_mae, champion_run_id, specific_model_name) = min(
+            candidates.items(), key=lambda item: item[1][0]
+        )
+        print(f"\n==================================================")
+        print(f"🥇 CHAMPION SELECTION & REGISTRATION")
+        print(f"==================================================")
+        print(f"   Winner Model   : {champion_name}")
+        print(f"   Validation MAE : {champion_mae:.2f} MW")
+        print(f"   MLflow Run ID  : {champion_run_id}")
+        
+        try:
+            model_uri = f"runs:/{champion_run_id}/model"
+            # Register under specific model name AND unified champion alias 'rte_load_champion'
+            mlflow.register_model(model_uri, specific_model_name)
+            mlflow.register_model(model_uri, "rte_load_champion")
+            print(f"  Successfully promoted and registered champion model as 'rte_load_champion' & '{specific_model_name}' in MLflow Registry.")
+        except Exception as e:
+            print(f"  Note: Could not register champion model: {e}")
+        print("==================================================")
 
 if __name__ == "__main__":
     main()

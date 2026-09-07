@@ -1,0 +1,12 @@
+service: "src.serving.service:RTELoadService"
+labels:
+  owner: rte-load-forecasting-team
+  project: rte-national-demand-forecasting
+python:
+  packages:
+    - numpy
+    - pandas
+    - xgboost
+    - mlflow
+    - pydantic
+    - python-dotenv
