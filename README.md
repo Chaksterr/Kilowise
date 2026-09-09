@@ -56,34 +56,51 @@ The project demonstrates a full machine learning lifecycle:
 
 ## 2. 🏗️ Architecture
 
-```text
-RTE Open Data API
-       │
-       ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                       PREFECT PIPELINE                          │
-│               (run manually or on demand)                       │
-│                                                                 │
-│  fetch_data ──► prepare ──► validate ──► features ──► train     │
-└──────────────────────────────────────────────────────────────────┘
-         │                      │                     │
-         ▼                      ▼                     ▼
-      MinIO                  MLflow               BentoML
-  (data store              (experiment           (REST API
-  via DVC)                  tracking)         localhost:3000)
-                                                     │
-                                                     ▼
-                                          Streamlit Dashboard
-                                          (localhost:8501)
-
-─────────────────────────────────────────────────────────────────
-Drift Monitor (runs separately):
-
-Evidently AI ──► compares last 7 days vs. training data
-                          │
-                  drift > 30% of features?
-                  YES ──► re-run the full pipeline
-                  NO  ──► model is healthy, no action needed
+```mermaid
+graph TB
+    API[RTE Open Data API<br/>15-minute electricity readings]
+    
+    subgraph PREFECT["PREFECT PIPELINE (Orchestration)"]
+        T1[fetch_data]
+        T2[prepare]
+        T3[validate]
+        T4[features]
+        T5[train]
+        
+        T1 --> T2
+        T2 --> T3
+        T3 --> T4
+        T4 --> T5
+    end
+    
+    API --> T1
+    
+    T1 --> MINIO[MinIO<br/>Data Store via DVC<br/>S3-compatible]
+    T3 --> MLFLOW[MLflow<br/>Experiment Tracking<br/>Model Registry]
+    T5 --> MLFLOW
+    
+    MLFLOW --> BENTO[BentoML<br/>REST API<br/>localhost:3000]
+    BENTO --> DASH[Streamlit Dashboard<br/>localhost:8501]
+    
+    subgraph MONITOR["DRIFT MONITORING (Separate Process)"]
+        EV[Evidently AI]
+        COMP{Drift > 30%<br/>of features?}
+        
+        EV --> COMP
+    end
+    
+    T4 --> EV
+    COMP -->|YES| T1
+    COMP -->|NO| HEALTHY[Model is healthy<br/>Continue serving]
+    
+    style API fill:#e1f5ff
+    style PREFECT fill:#f0f0f0
+    style MINIO fill:#c8e6c9
+    style MLFLOW fill:#fff9c4
+    style BENTO fill:#ffccbc
+    style DASH fill:#f8bbd0
+    style MONITOR fill:#e1bee7
+    style COMP fill:#ffeb3b
 ```
 
 ---
@@ -162,17 +179,25 @@ RTE-load-forecasting/
 All local infrastructure runs through a single `docker-compose up -d` command.
 Three containers start together and support each other:
 
-```text
-docker-compose up -d
-       │
-       ├── grid_postgres  (PostgreSQL 16)
-       │      └── Stores all MLflow metadata: runs, params, metrics, tags
-       │
-       ├── grid_minio     (MinIO)
-       │      └── Stores DVC-versioned data files + MLflow model artifacts
-       │
-       └── MLflow Tracking Server  (started via scripts/run_mlflow.sh)
-              └── Reads from PostgreSQL (backend) and MinIO (artifacts)
+```mermaid
+graph LR
+    CMD[docker-compose up -d]
+    
+    CMD --> PG[grid_postgres<br/>PostgreSQL 16<br/>Port: 5432]
+    CMD --> MINIO[grid_minio<br/>MinIO<br/>Port: 9000/9001]
+    
+    PG --> |Metadata Store| MLF[MLflow Tracking Server<br/>localhost:5000<br/>started via scripts/run_mlflow.sh]
+    MINIO --> |Artifact Store| MLF
+    
+    PG -.->|Stores| META[MLflow metadata<br/>runs, params, metrics, tags]
+    MINIO -.->|Stores| DATA[DVC data versions<br/>Model artifacts]
+    
+    style CMD fill:#4CAF50,color:#fff
+    style PG fill:#336791,color:#fff
+    style MINIO fill:#C72E49,color:#fff
+    style MLF fill:#0194E2,color:#fff
+    style META fill:#e3f2fd
+    style DATA fill:#fff3e0
 ```
 
 | Container | URL | Purpose |
@@ -418,23 +443,61 @@ Evidently AI is a **Python library** (not a Docker service) that compares your l
 
 ### What it does in this project
 
-```text
-Training data (baseline)
-        │
-        ├── Feature 1 distribution  ──┐
-        ├── Feature 2 distribution  ──┤  Kolmogorov-Smirnov test
-        ├── Feature 3 distribution  ──┤  for each feature
-        └── ...                     ──┘
-                                       │
-Last 7 days of live data               │
-        │                              ▼
-        ├── Feature 1 distribution  ─► SAME? → no drift
-        ├── Feature 2 distribution  ─► SHIFTED? → drift detected
-        └── ...                     ─► ...
-                                       │
-                              30%+ of features drifted?
-                              YES → re-run the full pipeline
-                              NO  → model is healthy
+```mermaid
+graph TB
+    subgraph TRAIN["Training Data (Baseline/Reference)"]
+        F1T[Feature 1 distribution]
+        F2T[Feature 2 distribution]
+        F3T[Feature 3 distribution]
+        FTMORE[...]
+    end
+    
+    subgraph LIVE["Last 7 Days of Live Data (Current)"]
+        F1L[Feature 1 distribution]
+        F2L[Feature 2 distribution]
+        F3L[Feature 3 distribution]
+        FLMORE[...]
+    end
+    
+    TEST[Kolmogorov-Smirnov Test<br/>for each feature]
+    
+    F1T --> TEST
+    F2T --> TEST
+    F3T --> TEST
+    FTMORE --> TEST
+    
+    F1L --> TEST
+    F2L --> TEST
+    F3L --> TEST
+    FLMORE --> TEST
+    
+    TEST --> R1{Feature 1<br/>drifted?}
+    TEST --> R2{Feature 2<br/>drifted?}
+    TEST --> R3{Feature 3<br/>drifted?}
+    
+    R1 -->|SAME| NODRIFT1[No drift]
+    R1 -->|SHIFTED| DRIFT1[Drift detected]
+    R2 -->|SAME| NODRIFT2[No drift]
+    R2 -->|SHIFTED| DRIFT2[Drift detected]
+    R3 -->|SAME| NODRIFT3[No drift]
+    R3 -->|SHIFTED| DRIFT3[Drift detected]
+    
+    DRIFT1 --> DEC{30%+ features<br/>drifted?}
+    DRIFT2 --> DEC
+    DRIFT3 --> DEC
+    NODRIFT1 --> DEC
+    NODRIFT2 --> DEC
+    NODRIFT3 --> DEC
+    
+    DEC -->|YES| RETRAIN[Re-run full pipeline]
+    DEC -->|NO| HEALTHY[Model is healthy]
+    
+    style TRAIN fill:#e3f2fd
+    style LIVE fill:#fff3e0
+    style TEST fill:#f3e5f5
+    style DEC fill:#ffeb3b
+    style RETRAIN fill:#ef5350,color:#fff
+    style HEALTHY fill:#66bb6a,color:#fff
 ```
 
 ### How it is configured
