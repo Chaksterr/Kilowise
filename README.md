@@ -123,20 +123,6 @@ Kilowise/
 
 `docker-compose up -d` starts two containers, PostgreSQL and MinIO. The MLflow server then runs on top of them, started with `scripts/run_mlflow.sh`.
 
-```mermaid
-graph LR
-    Docker[docker-compose up -d]
-
-    Docker --> Postgres[(PostgreSQL<br/>:5432)]
-    Docker --> MinIO[(MinIO<br/>:9000)]
-
-    Postgres --> MLflow[MLflow Server<br/>:5000]
-    MinIO --> MLflow
-
-    Postgres -.-> Meta[Experiment Metadata]
-    MinIO -.-> Artifacts[Model Artifacts<br/>and Data]
-```
-
 | Service | URL | Purpose |
 |---|---|---|
 | `grid_postgres` | `localhost:5432` | MLflow backend database: stores every run, metric and parameter |
@@ -352,20 +338,7 @@ docker push <dockerhub-user>/kilowise:latest
 
 Evidently is a Python library, not a service. It compares recent data with the data the model was trained on and writes the result to files; no server is needed.
 
-```mermaid
-graph TB
-    Reference[Reference Data<br/>Training baseline]
-    Current[Current Data<br/>Last 7 days]
-
-    Reference --> Test[KS test<br/>per feature]
-    Current --> Test
-
-    Test --> Count[Count drifted<br/>features]
-    Count --> Decision{More than 30%<br/>of features drifted?}
-
-    Decision -->|Yes| Retrain[Trigger Retraining]
-    Decision -->|No| Healthy[Model Healthy]
-```
+**How it works:** training data vs. last 7 days → KS test on each feature → if more than 30% of the features drift, the pipeline retrains; otherwise the current model keeps serving.
 
 | Parameter | Value |
 |---|---|
